@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"github.com/Decsr/Decsr-Code/internal/bus"
 	"github.com/Decsr/Decsr-Code/internal/config"
@@ -397,6 +399,42 @@ func TestInspectorShowsCallSparkline(t *testing.T) {
 	}
 }
 
+func TestInspectorTokensSideNoShareBarLabelledSparkline(t *testing.T) {
+	c, _ := cockpitFixture(t)
+	c.SetSize(150, 40)
+	feedSessions(&c)
+	c.Observe(bus.NewMessage(bus.RolePM, "", bus.MsgUsage, bus.AgentUsage{InputTokens: 500, OutputTokens: 100}))
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(prev)
+	raw := c.renderInspector(40, 40)
+	out := ansi.Strip(raw)
+	if share := c.tokenShare(36); len(share) > 0 && strings.Contains(raw, share[0]) {
+		t.Errorf("stacked share bar still in the side panel:\n%s", out)
+	}
+	found := false
+	for _, l := range strings.Split(out, "\n") {
+		if strings.ContainsAny(l, "▁▂▃▄▅▆▇") && strings.Contains(l, " per call") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("sparkline lacks the per call label:\n%s", out)
+	}
+	total := c.totalUsage.InputTokens + c.totalUsage.OutputTokens
+	for _, role := range []bus.AgentRole{bus.RoleCoder, bus.RolePM} {
+		a := c.agents[role]
+		share := a.tokens * 100 / total
+		if share*8/100 == 0 {
+			share = 13
+		}
+		want := fmt.Sprintf("  %-8s %6s %s", roleLabel(role), formatTokensCompact(a.tokens), tokenMeterLine(share, 8))
+		if !strings.Contains(raw, want) {
+			t.Errorf("%s meter is not drawn in the neutral accent colour", role)
+		}
+	}
+}
+
 func TestInspectorAgentRowsShowCalls(t *testing.T) {
 	c, _ := cockpitFixture(t)
 	c.SetSize(150, 40)
@@ -536,9 +574,13 @@ func TestInspectorMiniBarMinimumCell(t *testing.T) {
 	c.SetSize(110, 40)
 	c.Observe(bus.NewMessage(bus.RolePM, "", bus.MsgUsage, bus.AgentUsage{InputTokens: 500, OutputTokens: 100}))
 	c.Observe(bus.NewMessage(bus.RoleCoder, "", bus.MsgUsage, bus.AgentUsage{InputTokens: 4000, OutputTokens: 100}))
-	for _, l := range strings.Split(ansi.Strip(c.renderInspector(40, 60)), "\n") {
-		if strings.Contains(l, "PM") && strings.Contains(l, "600") {
-			if !strings.Contains(l, "█") {
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(prev)
+	fill := lipgloss.NewStyle().Foreground(ui.Accent).Render("━")
+	for _, l := range strings.Split(c.renderInspector(40, 60), "\n") {
+		if s := ansi.Strip(l); strings.Contains(s, "PM") && strings.Contains(s, "600") {
+			if !strings.Contains(l, fill) {
 				t.Errorf("PM mini bar empty: %q", l)
 			}
 			return

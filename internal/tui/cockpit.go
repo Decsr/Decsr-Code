@@ -1626,15 +1626,14 @@ func (c *CockpitModel) renderInspector(w, h int) string {
 	total := c.totalUsage.InputTokens + c.totalUsage.OutputTokens
 	lines = append(lines, fmt.Sprintf("  %s total  %s %s", formatTokensCompact(total), estimatedMark(c.totalUsage.Estimated), ""))
 	iw := w - 4
-	if share := c.tokenShare(iw); len(share) > 0 {
-		lines = append(lines, "  "+share[0])
-	}
 	if n := len(c.sessions); n > 0 {
-		vals := make([]int, 0, iw)
-		for _, s := range c.sessions[max(0, n-iw):] {
+		const perCall = " per call"
+		sw := max(1, iw-len(perCall))
+		vals := make([]int, 0, sw)
+		for _, s := range c.sessions[max(0, n-sw):] {
 			vals = append(vals, s.in+s.out)
 		}
-		lines = append(lines, "  "+sparkline(vals, iw, ui.Accent))
+		lines = append(lines, "  "+sparkline(vals, min(len(vals), sw), ui.Accent)+lipgloss.NewStyle().Foreground(ui.Muted).Render(perCall))
 	}
 	for _, role := range agentOrder {
 		a := c.agents[role]
@@ -1648,7 +1647,7 @@ func (c *CockpitModel) renderInspector(w, h int) string {
 		if a.tokens > 0 && share*8/100 == 0 {
 			share = 13 // at least one filled cell of 8
 		}
-		lines = append(lines, fmt.Sprintf("  %-8s %6s %s", roleLabel(role), formatTokensCompact(a.tokens), tokenBarColor(share, 8, classicRoleColor(string(role)))))
+		lines = append(lines, fmt.Sprintf("  %-8s %6s %s", roleLabel(role), formatTokensCompact(a.tokens), tokenMeterLine(share, 8)))
 	}
 	lines = append(lines, "")
 	lines = append(lines, lipgloss.NewStyle().Foreground(ui.Muted).Bold(true).Render("TESTS"))
@@ -1827,6 +1826,14 @@ func tokenBarColor(percent, width int, color lipgloss.TerminalColor) string {
 	filled := percent * width / 100
 	return lipgloss.NewStyle().Foreground(color).Render(strings.Repeat("█", filled)) +
 		lipgloss.NewStyle().Foreground(ui.Border).Render(strings.Repeat("░", width-filled))
+}
+
+// tokenMeterLine draws a thin share meter: accent fill over a border-coloured
+// track, both heavy horizontal lines so stacked rows stay visually separate.
+func tokenMeterLine(percent, width int) string {
+	filled := min(max(percent, 0), 100) * width / 100
+	return lipgloss.NewStyle().Foreground(ui.Accent).Render(strings.Repeat("━", filled)) +
+		lipgloss.NewStyle().Foreground(ui.Border).Render(strings.Repeat("━", width-filled))
 }
 
 func estimatedMark(estimated bool) string {
